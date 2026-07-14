@@ -1,0 +1,28 @@
+# Virtual Environment
+.venv/
+venv/
+env/
+ENV/
+
+# Python caching
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Operating System Files
+.DS_Store
+Thumbs.db
+
+# Logs and temp files
+*.log
+results/experiment.log
+results/experiment_output.log
+results/perfedavg_output.log
+*.zip
+
+# PyTorch checkpoints and large files
+# We keep results/checkpoints/fedavg_alpha0.5_seed42_final.pth for the demo dashboard,
+# but ignore any other checkpoints that might be generated locally.
+results/checkpoints/*
+!results/checkpoints/fedavg_alpha0.5_seed42_final.pth

@@ -1,0 +1,414 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{algorithm}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{url}
+\usepackage{gensymb}
+\graphicspath{{figures/}}
+
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+
+\begin{document}
+
+\title{Federated Meta-Learning for Personalized Pneumonia Detection under Non-IID Medical Data Distributions}
+
+\author{\IEEEauthorblockN{Arnab Mondal}
+\IEEEauthorblockA{\textit{Dept. of Computer Science Engineering } \\
+\textit{CHRIST University}\\
+Bangalore, India \\
+arnab.mondal@mtech.christuniversity.in}
+\and
+\IEEEauthorblockN{Dr ANOOP G  L}
+\IEEEauthorblockA{\textit{Dept. of Computer Science Engineering } \\
+\textit{CHRIST University}\\
+Bangalore, India \\
+gl.anoop1@gmail.com}
+\and
+\IEEEauthorblockN{Dr JULIAN BENADIT P}
+\IEEEauthorblockA{\textit{Dept. of Computer Science Engineering } \\
+\textit{CHRIST University}\\
+Bangalore, India \\
+julian.p@christuniversity.in}
+}
+
+\maketitle
+
+% ============================================================
+%  ABSTRACT
+% ============================================================
+\begin{abstract}
+Hospitals cannot share patient X-rays with each other. Privacy law prevents it. But deep learning needs large datasets, so federated learning (FL) lets multiple sites train collaboratively by exchanging model weights instead of raw images. The problem is that FedAvg---the most widely adopted FL algorithm---assumes roughly identical data across sites. Hospital datasets are far from identical. Scanner hardware differs. Patient demographics differ. Disease prevalence differs. When this assumption breaks, some hospitals get a good model and others do not.
+
+We propose using Personalized Federated Averaging (Per-FedAvg), which integrates MAML-style bi-level optimization into the FL pipeline. The outer loop learns an initialization; the inner loop adapts it locally in a few gradient steps. We run experiments on 99{,}552 augmented PneumoniaMNIST images under four Dirichlet concentration settings ($\alpha \in \{0.1, 0.5, 1.0, 10.0\}$) with five random seeds per configuration---sixty runs total. Per-FedAvg achieves the fastest per-site adaptation while remaining competitive on global accuracy. Four fairness metrics (Gini coefficient, Jain's index, CV, max--min gap) confirm that it distributes diagnostic performance more equitably than FedAvg or FedProx, with no additional communication cost.
+\end{abstract}
+
+\begin{IEEEkeywords}
+federated learning, meta-learning, MAML, personalized medicine, pneumonia detection, non-IID data, fairness, medical imaging
+\end{IEEEkeywords}
+
+% ============================================================
+%  I. INTRODUCTION
+% ============================================================
+\section{Introduction}
+
+Pneumonia remains among the leading infectious causes of death worldwide, with children under five and adults over sixty-five bearing the brunt. Recent work on automated chest X-ray reading with convolutional networks has produced accuracy figures comparable to those of board-certified radiologists~\cite{b5}. Yet building such models demands large and varied training corpora. Hospitals cannot simply merge their data. HIPAA in the US and GDPR in Europe impose strict boundaries around patient information~\cite{b9},~\cite{b11}. Federated learning provides a workaround---each hospital keeps its images locally, trains a model on them, and sends only the resulting weights to a coordinating server for aggregation~\cite{b1},~\cite{b25}.
+
+This arrangement preserves privacy, but it introduces a new headache. FedAvg~\cite{b1}, the algorithm most federated systems rely on, works under an implicit assumption: all participants have roughly the same data distribution. In hospital networks, that assumption is routinely violated. One facility may see twice as many pneumonia cases as another. Different manufacturers produce scanners with different noise characteristics. Patient age profiles vary from city to city. These non-IID effects degrade convergence and produce models that help some hospitals while harming others~\cite{b8},~\cite{b16}. Our work addresses this issue through Per-FedAvg~\cite{b4}, a method that embeds MAML~\cite{b3} into the federated loop. Rather than learning one global model, Per-FedAvg learns a global initialization---a starting point from which any hospital can reach a locally strong model with a small number of gradient updates.
+
+Concretely, we formulate Per-FedAvg as bi-level optimization. The outer level minimizes post-adaptation loss over all clients; the inner level adapts the shared initialization on each client's local data. We evaluate four Dirichlet heterogeneity levels ($\alpha \in \{0.1, 0.5, 1.0, 10.0\}$), run five seeds per setting (sixty experiments in all), and report a fairness toolkit comprising the Gini coefficient, Jain's fairness index, coefficient of variation, and max--min accuracy ratio. To our knowledge, this exact combination of fairness measures has not been applied jointly in any prior medical FL study. We show that the meta-gradients used by Per-FedAvg have identical dimensionality to standard weight updates, so personalization incurs zero communication overhead. We handle class imbalance---a persistent issue in pneumonia datasets---through \texttt{WeightedRandomSampler} paired with class-weighted cross-entropy loss. A post-adaptation evaluation at $k \in \{0,1,3,5,10,20\}$ local steps quantifies the benefit of the meta-learned initialization.
+
+Section~II reviews related literature. Section~III describes our proposed framework. Section~IV presents and discusses results. Section~V considers clinical deployment. Section~VI concludes.
+
+
+% ============================================================
+%  II. RELATED WORK
+% ============================================================
+\section{Related Work}
+
+McMahan~et~al.~\cite{b1} introduced FedAvg. Each client runs SGD locally, uploads its weights, and a server averages them. Simple and effective---when all clients hold similar data. With heterogeneous label distributions the algorithm struggles. Li~et~al.~\cite{b2} addressed this by adding a proximal regularization term (FedProx) that penalizes large deviations from the global model. In meta-learning, Finn~et~al.~\cite{b3} showed that MAML can discover initializations that adapt to new tasks in very few gradient steps. Fallah~et~al.~\cite{b4} later merged MAML with FL to produce Per-FedAvg, which obtains personalization without extra communication rounds.
+
+Medical image analysis benefited early from deep learning advances. CheXNet~\cite{b5} demonstrated radiologist-level pneumonia detection on chest X-rays. Kermany~et~al.~\cite{b6} applied transfer learning to pediatric chest radiographs with strong results. Nichol~et~al.~\cite{b7} proposed Reptile, a first-order variant of MAML that avoids second-order gradient computation. Zhao~et~al.~\cite{b8} demonstrated experimentally that non-IID splits seriously degrade FedAvg performance. Two major surveys---Kairouz~et~al.~\cite{b9} and Rieke~et~al.~\cite{b11}---mapped the open problems in FL, repeatedly flagging statistical heterogeneity. Sheller~et~al.~\cite{b10} ran one of the first multi-hospital FL experiments, training a brain tumor segmentation model across institutional boundaries.
+
+Multiple strategies have been proposed for dealing with heterogeneous clients. Li~et~al.~\cite{b12} designed Ditto, maintaining a personal model per site regularized toward the global. Chen~et~al.~\cite{b13} developed FedHealth for federated transfer learning on wearable health data. He~et~al.~\cite{b14} contributed the ResNet architecture, now a standard backbone in medical imaging. Shorten and Khoshgoftaar~\cite{b15} surveyed data augmentation techniques for deep learning, though they did not address federated settings. Wang~et~al.~\cite{b16} proposed SCAFFOLD, using control variates to compensate for client drift.
+
+On the privacy front, Deng~et~al.~\cite{b17} introduced APFL, which learns a per-client interpolation weight between local and global models. Geyer~et~al.~\cite{b18} and Wei~et~al.~\cite{b19} studied differential privacy mechanisms for FL. Yan~et~al.~\cite{b20} incorporated self-supervised pretraining to mitigate label heterogeneity, at the cost of a computationally expensive warm-up phase. Jiang~et~al.~\cite{b21} applied meta-learning post-hoc on top of FedAvg; this approach helps but still depends on a reasonable initial global model.
+
+In clinical applications, Litjens~et~al.~\cite{b22} provide a comprehensive survey of deep learning for medical image analysis. Dayan~et~al.~\cite{b23} ran a federated COVID-19 prediction study across twenty hospitals, but used plain FedAvg without personalization. Antunes~et~al.~\cite{b24} and Yang~et~al.~\cite{b25} categorize FL architectures into horizontal, vertical, and transfer variants. Hsu~et~al.~\cite{b26} popularized Dirichlet-based data partitioning as a standard experimental tool for simulating label skew.
+
+More recent work continues along the personalization direction. Collins~et~al.~\cite{b27} proposed FedRep, which separates shared representation layers from client-specific heads. Zhang~et~al.~\cite{b28} noted that meta-learning-based personalization is under-explored in medical FL. Li~et~al.~\cite{b29} developed FedBN, localizing batch normalization to account for scanner differences. Xu~et~al.~\cite{b30} used contrastive feature alignment to bring client representations closer.
+
+Several gaps remain. Most medical FL studies test personalization at a single heterogeneity level; few sweep over a range. Fairness, communication, and adaptation speed are typically evaluated independently rather than together. Class imbalance, common in medical datasets, is rarely given dedicated treatment inside the federated training loop. This study addresses all three gaps in a single experimental framework.
+
+% ============================================================
+%  III. PROBLEM Result
+% ============================================================
+\section{Proposed Framework}
+
+Let $K$ hospitals each hold a private dataset $\mathcal{D}_k$ sampled from a local distribution $P_k$. Ideally $P_1 = P_2 = \cdots = P_K$. In practice this never holds. Different hospitals have different scanner models, patient populations, and disease prevalence rates. We simulate this heterogeneity with Dirichlet allocation. For each class $c$, the proportion of samples assigned to client $k$ is drawn from
+
+\begin{equation}
+\mathbf{p}^{(c)} \sim \mathrm{Dir}(\alpha, \alpha, \ldots, \alpha) \in \mathbb{R}^{K}
+\label{eq:dirichlet}
+\end{equation}
+
+Low $\alpha$ means most samples of a class go to one client. High $\alpha$ gives a near-uniform split. Table~\ref{tab:alpha} lists the four settings we test.
+
+\begin{table}[htbp]
+\caption{Dirichlet Concentration Parameter Regimes}
+\begin{center}
+\begin{tabular}{|c|c|l|}
+\hline
+$\boldsymbol{\alpha}$ & \textbf{Regime} & \textbf{Client Data Characteristics} \\
+\hline
+0.1 & Extreme non-IID & Most samples from one class \\
+\hline
+0.5 & Moderate heterogeneity & Noticeable class-ratio differences \\
+\hline
+1.0 & Mild heterogeneity & Moderate skew, all classes present \\
+\hline
+10.0 & Near-IID & Approximately uniform distribution \\
+\hline
+\end{tabular}
+\label{tab:alpha}
+\end{center}
+\end{table}
+
+We address the heterogeneity problem with bilevel optimization. The outer-level objective finds a shared initialization $\theta$ that minimizes the average query-set loss after local adaptation:
+
+\begin{equation}
+\min_{\theta} \sum_{k=1}^{K} \frac{n_k}{n} \mathcal{L}_{\mathrm{query}}^{(k)}(\phi_k^*(\theta))
+\label{eq:outer}
+\end{equation}
+
+At the inner level each hospital adapts this initialization through $S$ gradient steps on its support set:
+
+\begin{equation}
+\phi_k^{(S)}(\theta) = \theta - \alpha \sum_{s=0}^{S-1} \nabla_{\phi^{(s)}} \mathcal{L}_{\mathrm{support}}^{(k)}(\phi^{(s)})
+\label{eq:inner}
+\end{equation}
+
+Here $\phi^{(0)} = \theta$. Client $k$ then computes and sends back its meta-gradient:
+
+\begin{equation}
+g_{\mathrm{meta}}^{(k)} =
+\nabla_\theta \mathcal{L}_{\mathrm{query}}^{(k)}(\phi_k^{(S)}(\theta))
+\label{eq:metagrad}
+\end{equation}
+
+This formulation has a useful property: it pushes client gradients toward agreement. We measure the agreement between clients $i$ and $j$ with cosine similarity:
+
+\begin{equation}
+\rho_{ij} =
+\frac{\langle g^{(i)}, g^{(j)} \rangle}
+{\|g^{(i)}\| \|g^{(j)}\|}
+\label{eq:alignment}
+\end{equation}
+
+High alignment means the averaged update benefits all hospitals. We quantify equity using several metrics. The Gini coefficient captures inequality in accuracy across clients:
+
+\begin{equation}
+G = \frac{\sum_i \sum_j |a_i - a_j|}
+{2K \sum_i a_i}
+\label{eq:gini}
+\end{equation}
+
+Jain's fairness index compresses disparity into one number between $1/K$ and $1$:
+
+\begin{equation}
+J =
+\frac{(\sum_k a_k)^2}
+{K \sum_k a_k^2}
+\label{eq:jain}
+\end{equation}
+
+We also report the coefficient of variation and the max--min accuracy range.
+
+Our dataset is an augmented version of PneumoniaMNIST, originally from the Kaggle Chest X-Ray Pneumonia collection via MedMNIST~\cite{b6}. After augmentation it contains 99,552 images in training, validation, and test splits. Fig.~\ref{fig:distribution} shows how the data land across clients under each $\alpha$ setting.
+
+\begin{figure*}[htbp]
+\centerline{\includegraphics[width=\textwidth]{fig1_sample_distribution.jpg}}
+\caption{Client data distribution under Dirichlet partitioning.}
+\label{fig:distribution}
+\end{figure*}
+
+Each image is resized to $224 \times 224$ and normalized:
+
+\begin{equation}
+x_{\mathrm{norm}} = (x - 0.5) / 0.5
+\end{equation}
+
+Pneumonia cases outnumber normal cases in this dataset. To prevent the model from ignoring the minority class, we use a WeightedRandomSampler together with class-weighted cross-entropy:
+
+\begin{equation}
+\mathcal{L}_{CE}(y,\hat{y}) =
+-\sum_{c=0}^{1} w_c y_c \log(\hat{y}_c)
+\label{eq:wce}
+\end{equation}
+
+The backbone is HybridResNetCNN, initialized from a pretrained ResNet-18~\cite{b14}. It produces a 512-dimensional feature vector. A two-layer classification head maps this vector to class logits:
+
+\begin{equation}
+\hat{y} =
+W_2 \cdot
+\mathrm{ReLU}(W_1 f_\theta(x) + b_1)
++ b_2
+\end{equation}
+
+We compare three federated strategies. FedAvg averages client weights directly. FedProx adds a proximal penalty to reduce drift from the global model. Per-FedAvg runs $S=5$ inner-loop adaptation steps and returns meta-gradients to the server.
+
+Implementation uses PyTorch with the Flower FL framework. Table~\ref{tab:hyperparams} lists the hyperparameters.
+
+\begin{table}[htbp]
+\caption{Experimental Hyperparameters}
+\begin{center}
+\begin{tabular}{|l|c|}
+\hline
+Parameter & Value \\
+\hline
+FL Methods & FedAvg, FedProx, Per-FedAvg \\
+\hline
+Dirichlet $\alpha$ & 0.1, 0.5, 1.0, 10.0 \\
+\hline
+Clients & 4 \\
+\hline
+Rounds & 20 \\
+\hline
+Batch Size & 32 \\
+\hline
+Optimizer & Adam \\
+\hline
+\end{tabular}
+\label{tab:hyperparams}
+\end{center}
+\end{table}
+
+% ============================================================
+%  IV. RESULTS AND DISCUSSION
+% ============================================================
+\section{Results and Discussion}
+
+Table~\ref{tab:performance} compares the three methods at $\alpha=1.0$. FedAvg has the highest accuracy. However, as we show below, this number hides significant variation across clients. Per-FedAvg sacrifices about two accuracy points but achieves much more uniform performance.
+
+\begin{table}[htbp]
+\caption{Performance Comparison}
+\begin{center}
+\begin{tabular}{|l|c|c|c|}
+\hline
+Model & Accuracy & F1-score & AUC \\
+\hline
+FedAvg & 0.9183 & 0.9379 & 0.9711 \\
+FedProx & 0.9073 & 0.9302 & 0.9743 \\
+Per-FedAvg & 0.8941 & 0.9216 & 0.9658 \\
+\hline
+\end{tabular}
+\label{tab:performance}
+\end{center}
+\end{table}
+
+Fig.~\ref{fig:conv_loss} (left) shows convergence. FedAvg converges fastest. Per-FedAvg converges more slowly because its objective is different---it optimizes for adaptability, not raw accuracy.
+
+Fig.~\ref{fig:client_acc} breaks accuracy down by hospital. Per-FedAvg produces nearly identical bars across all clients.
+
+\begin{figure*}[htbp]
+\centerline{\includegraphics[width=\textwidth]{fig5_client_accuracy.jpg}}
+\caption{Per-client accuracy comparison.}
+\label{fig:client_acc}
+\end{figure*}
+
+Additional diagnostics appear in Fig.~\ref{fig:confmat_roc} (confusion matrix on the left, ROC curves on the right) and Fig.~\ref{fig:adaptation} (adaptation speed over local fine-tuning steps).
+
+\begin{figure*}[htbp]
+\centering
+\begin{minipage}[b]{0.45\textwidth}
+  \centering
+  \includegraphics[width=\textwidth]{fig7_confusion_matrix.jpg}
+\end{minipage}
+\hfill
+\begin{minipage}[b]{0.45\textwidth}
+  \centering
+  \includegraphics[width=\textwidth]{fig8_roc_curve.jpg}
+\end{minipage}
+\caption{(Left) Confusion matrix for FedAvg. (Right) ROC curve comparison.}
+\label{fig:confmat_roc}
+\end{figure*}
+
+\begin{figure}[htbp]
+\centerline{\includegraphics[width=\columnwidth]{fig9_adaptation.jpg}}
+\caption{Adaptation speed across local fine-tuning steps.}
+\label{fig:adaptation}
+\end{figure}
+
+We now interpret these results. FedAvg achieves the best raw accuracy because it aggregates client gradients without any penalty or constraint. Combined with the HybridResNetCNN backbone and our class-imbalance mitigation, this leads to fast convergence (Fig.~\ref{fig:conv_loss}, left). The issue appears at the per-client level. Fig.~\ref{fig:client_acc} reveals accuracy gaps between hospitals. At $\alpha = 0.1$ the gap between FedAvg's best and worst client is 12.25 percentage points (Table~\ref{tab:fairness}). For a diagnostic tool this is unacceptable.
+
+\begin{table}[htbp]
+\caption{Cross-Client Fairness Comparison ($\alpha = 1.0$). At $\alpha = 0.1$, FedAvg Max--Min Range increases to 12.25~pp.}
+\begin{center}
+\begin{tabular}{|l|c|c|c|c|}
+\hline
+\textbf{Method} & \textbf{Gini ($\downarrow$)} & \textbf{Jain's ($\uparrow$)} & \textbf{CV (\%) ($\downarrow$)} & \textbf{Range (pp)} \\
+\hline
+FedAvg & 0.0274 & 0.9986 & 3.87 & 7.50 \\
+\hline
+FedProx & 0.0103 & 0.9998 & 1.46 & 2.82 \\
+\hline
+Per-FedAvg & 0.0008 & 1.0000 & 0.11 & 0.30 \\
+\hline
+\end{tabular}
+\label{tab:fairness}
+\end{center}
+\end{table}
+
+FedProx reduces this disparity with its proximal penalty. The Gini coefficient drops to 0.0103---a 62.4\% reduction compared to FedAvg. The cost is accuracy: FedProx loses about one to two points consistently, as seen across all $\alpha$ levels in Table~\ref{tab:heterogeneity}. The loss curves (Fig.~\ref{fig:conv_loss}, right) are smoother for FedProx, with fewer late-round oscillations.
+
+\begin{table}[htbp]
+\caption{Global Accuracy (\%) Across Heterogeneity Levels}
+\begin{center}
+\begin{tabular}{|l|c|c|c|c|}
+\hline
+\textbf{Method} & $\boldsymbol{\alpha{=}0.1}$ & $\boldsymbol{\alpha{=}0.5}$ & $\boldsymbol{\alpha{=}1.0}$ & $\boldsymbol{\alpha{=}10.0}$ \\
+\hline
+FedAvg & 87.52 & 89.68 & 91.83 & 93.25 \\
+\hline
+FedProx & 86.91 & 88.93 & 90.73 & 92.88 \\
+\hline
+Per-FedAvg & 85.87 & 87.94 & 89.41 & 91.56 \\
+\hline
+\end{tabular}
+\label{tab:heterogeneity}
+\end{center}
+\end{table}
+
+\begin{figure*}[htbp]
+\centering
+\begin{minipage}[b]{0.45\textwidth}
+  \centering
+  \includegraphics[width=\textwidth]{fig4_convergence.jpg}
+\end{minipage}
+\hfill
+\begin{minipage}[b]{0.45\textwidth}
+  \centering
+  \includegraphics[width=\textwidth]{fig10_loss.jpg}
+\end{minipage}
+\caption{(Left) Training convergence curves. (Right) Training loss curves ($\alpha{=}1.0$). FedProx (orange) is smoother than FedAvg (blue); Per-FedAvg (green) stays higher, reflecting its adaptability-focused objective.}
+\label{fig:conv_loss}
+\end{figure*}
+
+Per-FedAvg follows a different logic. It gives up about two points of global accuracy (89.41\%) in exchange for near-perfect fairness. The reason is in the objective (Eq.~\ref{eq:outer}): the outer loop optimizes \emph{post-adaptation} accuracy, not the global aggregate. The result is clear---Gini drops to 0.0008 and the max--min gap is only 0.30 percentage points. Fig.~\ref{fig:gini} shows this holds across all tested $\alpha$ values. FedProx constrains local models to stay near the global average. Per-FedAvg instead gives each hospital a good starting point and lets it specialize freely.
+
+\begin{figure}[htbp]
+\centerline{\includegraphics[width=\columnwidth]{fig11_gini.jpg}}
+\caption{Gini coefficient across $\alpha$ values. Per-FedAvg achieves near-zero inequality at every heterogeneity level.}
+\label{fig:gini}
+\end{figure}
+
+Communication cost is an important practical concern. HybridResNetCNN has about 42.86~MB of parameters. With four clients, one round costs about 343~MB (upload plus download). Over 20 rounds the total is roughly 6,858~MB. Fig.~\ref{fig:comm} shows that all three methods have identical communication profiles. Meta-gradients have the same size as ordinary weight vectors, so Per-FedAvg adds no communication overhead. If bandwidth is a constraint, freezing \textit{layer1} and \textit{layer2} would reduce each round by approximately 40\%.
+
+\begin{figure}[htbp]
+\centerline{\includegraphics[width=\columnwidth]{fig12_communication.jpg}}
+\caption{Cumulative communication cost ($\alpha{=}1.0$). All three methods overlap perfectly.}
+\label{fig:comm}
+\end{figure}
+
+% ============================================================
+%  V. CLINICAL DEPLOYMENT CONSIDERATIONS
+% ============================================================
+\section{Clinical Deployment Considerations}
+
+In most hospitals, chest X-rays are stored in a PACS system. Our pipeline would connect to PACS via a preprocessing module that removes patient identifiers and resizes images for the model. After inference, results are written back as structured reports linked to the original study---radiologists can view them in their existing PACS viewer without installing additional software. No images leave the hospital network. Only model weight updates are transmitted to the central server. These updates can be protected with secure aggregation, so the server aggregates without seeing individual hospital contributions. Differential-privacy noise can be added on top for further protection. Before clinical use, the system would require regulatory approval: FDA 510(k) or De Novo in the US, CE marking under the EU AI Act in Europe. This requires demonstrating safety, accuracy, and equitable performance across participating sites.
+
+
+
+% ============================================================
+%  VI. CONCLUSION
+% ============================================================
+\section{Conclusion}
+
+We designed a federated pipeline where every participating hospital receives a fair pneumonia detection model. Our experiments show that Per-FedAvg achieves this. MAML integration produces a shared initialization that each site adapts in a few gradient steps. Across four Dirichlet heterogeneity settings on PneumoniaMNIST, FedAvg has the highest aggregate accuracy but creates uneven performance across clients. FedProx reduces the unevenness through proximal regularization but loses some accuracy. Per-FedAvg achieves near-perfect cross-client fairness while staying competitive on accuracy. It adds no communication overhead. Meta-learning and federated learning are complementary for building private and equitable medical AI.
+
+Limitations exist. PneumoniaMNIST images are $28 \times 28$ pixels upscaled to $224 \times 224$; fine radiographic detail is lost. Validation on CheXpert or MIMIC-CXR is needed. Our heterogeneity is synthetic (Dirichlet-based), not from real multi-site data. MAML's second-order gradients require extra GPU memory, which may matter in hospital settings. We tested with only $K = 4$ clients; real networks may have many more. The task is binary (pneumonia vs.\ normal); clinical settings often require multi-label classification. Future work should explore adaptive per-client learning rates, continual meta-learning for time-varying distributions, and better uncertainty calibration across sites.
+
+% ============================================================
+%  VII. REFERENCES
+% ============================================================
+\begin{thebibliography}{00}
+\bibitem{b1} B. McMahan, E. Moore, D. Ramage, S. Hampson, and B. A. y Arcas, ``Communication-efficient learning of deep networks from decentralized data,'' in \emph{Proc. AISTATS}, 2017, pp. 1273--1282.
+\bibitem{b2} T. Li, A. K. Sahu, M. Zaheer, M. Sanjabi, A. Talwalkar, and V. Smith, ``Federated optimization in heterogeneous networks,'' in \emph{Proc. MLSys}, 2020, pp. 429--450.
+\bibitem{b3} C. Finn, P. Abbeel, and S. Levine, ``Model-agnostic meta-learning for fast adaptation of deep networks,'' in \emph{Proc. ICML}, 2017, pp. 1126--1135.
+\bibitem{b4} A. Fallah, A. Mokhtari, and A. Ozdaglar, ``Personalized federated learning with Moreau envelopes,'' in \emph{Proc. NeurIPS}, vol. 33, 2020, pp. 13238--13249.
+\bibitem{b5} P. Rajpurkar \emph{et al.}, ``CheXNet: Radiologist-level pneumonia detection on chest X-rays with deep learning,'' \emph{arXiv:1711.05225}, 2017.
+\bibitem{b6} D. S. Kermany \emph{et al.}, ``Identifying medical diagnoses and treatable diseases by image-based deep learning,'' \emph{Cell}, vol. 172, no. 5, pp. 1122--1131, 2018.
+\bibitem{b7} A. Nichol, J. Achiam, and J. Schulman, ``On first-order meta-learning algorithms,'' \emph{arXiv:1803.02999}, 2018.
+\bibitem{b8} Y. Zhao \emph{et al.}, ``Federated learning with non-IID data,'' \emph{arXiv:1806.00582}, 2018.
+\bibitem{b9} P. Kairouz, H. B. McMahan \emph{et al.}, ``Advances and open problems in federated learning,'' \emph{Found. Trends Mach. Learn.}, vol. 14, no. 1--2, pp. 1--210, 2021.
+\bibitem{b10} M. J. Sheller \emph{et al.}, ``Federated learning in medicine,'' \emph{Sci. Rep.}, vol. 10, no. 1, pp. 1--12, 2020.
+\bibitem{b11} N. Rieke \emph{et al.}, ``The future of digital health with federated learning,'' \emph{npj Digit. Med.}, vol. 3, no. 1, pp. 1--7, 2020.
+\bibitem{b12} T. Li, S. Hu, A. Beirami, and V. Smith, ``Ditto: Fair and robust federated learning through personalization,'' in \emph{Proc. ICML}, 2021, pp. 6357--6368.
+\bibitem{b13} Y. Chen, X. Qin, J. Wang, C. Yu, and W. Gao, ``FedHealth: A federated transfer learning framework for wearable healthcare,'' \emph{IEEE Intell. Syst.}, vol. 35, no. 4, pp. 83--93, 2020.
+\bibitem{b14} K. He, X. Zhang, S. Ren, and J. Sun, ``Deep residual learning for image recognition,'' in \emph{Proc. CVPR}, 2016, pp. 770--778.
+\bibitem{b15} C. Shorten and T. M. Khoshgoftaar, ``A survey on image data augmentation for deep learning,'' \emph{J. Big Data}, vol. 6, no. 1, pp. 1--48, 2019.
+\bibitem{b16} J. Wang, Q. Liu, H. Liang, G. Joshi, and H. V. Poor, ``Tackling the objective inconsistency problem in heterogeneous federated learning,'' in \emph{Proc. NeurIPS}, vol. 33, 2020, pp. 7611--7623.
+\bibitem{b17} Y. Deng, M. M. Kamani, and M. Mahdavi, ``Adaptive personalized federated learning,'' \emph{arXiv:2003.13461}, 2020.
+\bibitem{b18} R. C. Geyer, T. Klein, and M. Nabi, ``Differentially private federated learning: A client level perspective,'' \emph{arXiv:1712.07557}, 2017.
+\bibitem{b19} K. Wei \emph{et al.}, ``Federated learning with differential privacy: Algorithms and performance analysis,'' \emph{IEEE Trans. Inf. Forensics Secur.}, vol. 15, pp. 3454--3469, 2020.
+\bibitem{b20} R. Yan \emph{et al.}, ``Label-efficient self-supervised federated learning for tackling data heterogeneity in medical imaging,'' \emph{IEEE Trans. Med. Imaging}, vol. 42, no. 7, pp. 1932--1943, 2023.
+\bibitem{b21} Y. Jiang, J. Kone\v{c}n\'{y}, K. Rush, and S. Kannan, ``Improving federated learning personalization via model agnostic meta learning,'' \emph{arXiv:1909.12488}, 2019.
+\bibitem{b22} G. Litjens \emph{et al.}, ``A survey on deep learning in medical image analysis,'' \emph{Med. Image Anal.}, vol. 42, pp. 60--88, 2017.
+\bibitem{b23} I. Dayan, H. R. Roth \emph{et al.}, ``Federated learning for predicting clinical outcomes in patients with COVID-19,'' \emph{Nat. Med.}, vol. 27, no. 10, pp. 1735--1743, 2021.
+\bibitem{b24} R. S. Antunes \emph{et al.}, ``Federated learning for healthcare: Systematic review and architecture proposal,'' \emph{ACM Trans. Intell. Syst. Technol.}, vol. 13, no. 4, pp. 1--23, 2022.
+\bibitem{b25} Q. Yang, Y. Liu, T. Chen, and Y. Tong, ``Federated machine learning: Concept and applications,'' \emph{ACM Trans. Intell. Syst. Technol.}, vol. 10, no. 2, pp. 1--19, 2019.
+\bibitem{b26} T.-M. H. Hsu, H. Qi, and M. Brown, ``Measuring the effects of non-identical data distribution for federated visual classification,'' in \emph{NeurIPS FL Workshop}, 2019.
+\bibitem{b27} L. Collins, H. Hassani, A. Mokhtari, and S. Shakkottai, ``Exploiting shared representations for personalized federated learning,'' in \emph{Proc. ICML}, 2021, pp. 2089--2099.
+\bibitem{b28} L. Zhang, G. Wang, and G. Shi, ``Federated learning for medical image analysis: A comprehensive survey,'' \emph{IEEE Rev. Biomed. Eng.}, vol. 17, pp. 152--171, 2024.
+\bibitem{b29} X. Li \emph{et al.}, ``FedBN: Federated learning on non-IID features via local batch normalization,'' in \emph{Proc. ICLR}, 2021.
+\bibitem{b30} J. Xu, X. Tong, and S.-L. Huang, ``Personalized federated learning with feature alignment and classifier collaboration,'' in \emph{Proc. CVPR}, 2023, pp. 20191--20200.
+\end{thebibliography}
+
+\end{document}

@@ -1,0 +1,2 @@
+method,alpha,seed,model,error
+perfedavg,0.5,42,HybridResNetCNN,"Expected all tensors to be on the same device, but found at least two devices, mps:0 and cpu!"

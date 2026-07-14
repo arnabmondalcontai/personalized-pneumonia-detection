@@ -1,0 +1,9 @@
+{
+  "mean_accuracy": 0.9981681611864722,
+  "accuracy_std": 0.0015381259258538638,
+  "worst_client_acc": 0.9960835509138382,
+  "best_client_acc": 0.9997485620894491,
+  "accuracy_range": 0.0036650111756109105,
+  "gini_coefficient": 0.0008159416014086318,
+  "num_clients": 3
+}

@@ -1,0 +1,4 @@
+python quickstart.py                         # Verify setup
+python demo.py                               # 8-step interactive demo
+python run_all_experiments.py --mode demo     # Quick 2-experiment run
+streamlit run dashboard/app.py               # Dashboard (already running)
